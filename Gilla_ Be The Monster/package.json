@@ -1,0 +1,9 @@
+{
+  "name": "gilla-web",
+  "version": "1.0.0",
+  "description": "Gilla: Be The Monster - browser and WebXR multiplayer build",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "license": "MIT"
+}
