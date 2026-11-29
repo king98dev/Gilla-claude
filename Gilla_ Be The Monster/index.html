@@ -745,9 +745,9 @@ async function vrCheck(){const b=$('#vr'),h=$('#vrhint');
 function vrNote(t){const n=$('#vrnote');n.textContent=t;n.classList.add('on');setTimeout(()=>n.classList.remove('on'),7000)}
 async function enterVR(){
  let s;try{if(gl.makeXRCompatible)await gl.makeXRCompatible();s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']})}catch(e){vrNote('Could not start VR here: '+(e.message||e)+'. Embedded viewers often block VR; try the standalone build in the Quest browser.');return}
- let ref;try{ref=await s.requestReferenceSpace('local-floor')}catch(e){ref=await s.requestReferenceSpace('local')}
+ let ref,floorKnown=true;try{ref=await s.requestReferenceSpace('local-floor')}catch(e){ref=await s.requestReferenceSpace('local');floorKnown=false}
  s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl),depthNear:.04,depthFar:90});
- xr={s,ref,O:[0,0,0],yaw:0,vel:[0,0,0],hist:[],hands:[{w:[0,0,0],last:null,touch:false,src:null,q:[0,0,0,1],m:null,btn:{}},{w:[0,0,0],last:null,touch:false,src:null,q:[0,0,0,1],m:null,btn:{}}],head:[0,1.6,0],headL:[0,1.6,0],fw:[0,0,-1],snap:0,t:0,panel:canvasTex(512,256),wrist:canvasTex(256,128),endP:null,hudT:0};
+ xr={s,ref,floorKnown,O:[0,0,0],yaw:0,vel:[0,0,0],hist:[],hands:[{w:[0,0,0],last:null,touch:false,src:null,q:[0,0,0,1],m:null,btn:{}},{w:[0,0,0],last:null,touch:false,src:null,q:[0,0,0,1],m:null,btn:{}}],head:[0,1.6,0],headL:[0,1.6,0],fw:[0,0,-1],snap:0,t:0,panel:canvasTex(512,256),wrist:canvasTex(256,128),endP:null,hudT:0};
  s.addEventListener('end',()=>{xr=null;stopLoops();NET.game=null;if(NET.room){state='lobby';show('lobby');renderLobby()}else{state='menu';show('menu')}resize()});
  await ensureAudio();if(NET.room)vrLobby();else startGame();
  s.requestAnimationFrame(onXR)}
@@ -771,7 +771,7 @@ function gorillaStep(dt,rig){
   const v=len(avg)>LOCO.velLimit?scl(avg,LOCO.jumpMul):[0,0,0];const vl=len(v);rig.vel=vl>LOCO.maxJump?scl(v,LOCO.maxJump/vl):v}
  else{rig.hist.length=0;rig.vel[1]-=9.8*dt;rig.move(scl(rig.vel,dt))}
  let head=rig.head();
- const by=head[1]-BODY.drop;if(by-BODY.r<0){rig.move([0,BODY.r-by,0]);if(rig.vel[1]<0)rig.vel[1]=0;const f=Math.max(0,1-dt*6);rig.vel[0]*=f;rig.vel[2]*=f}
+ const by=rig.floor?rig.floor():head[1]-BODY.drop-BODY.r;if(by<0){rig.move([0,-by,0]);if(rig.vel[1]<0)rig.vel[1]=0;const f=Math.max(0,1-dt*6);rig.vel[0]*=f;rig.vel[2]*=f}
  head=rig.head();if(head[1]+.2>WH){rig.move([0,WH-.2-head[1],0]);if(rig.vel[1]>0)rig.vel[1]=0}
  head=rig.head();const o={x:head[0],z:head[2]};const[px,pz]=collide(o,.3);if(px||pz){rig.move([px,0,pz]);rig.vel[0]*=.3;rig.vel[2]*=.3}
  rig.hands.forEach((h,i)=>{const now=h.now();if(!now)return;const hit=h.grip&&h.touch?h.last:segHit(h.last||now,now);const was=h.touch;
@@ -789,7 +789,7 @@ function onXR(t,frame){if(!xr)return;const s=xr.s;s.requestAnimationFrame(onXR);
  const hp=pose.transform.position,hq=pose.transform.orientation;xr.headL=[hp.x,hp.y,hp.z];
  if(!xr.placed){// put the playspace so the head starts where the player spawns
   xr.placed=true;const f=qrot([hq.x,hq.y,hq.z,hq.w],[0,0,-1]);xr.yaw=P.yaw-Math.atan2(f[0],f[2]);
-  const hw=ry(xr.headL,xr.yaw);xr.O=[P.x-hw[0],(P.isMon?P.eye-hp.y:1.2-hp.y),P.z-hw[2]]}
+  const hw=ry(xr.headL,xr.yaw);xr.O=[P.x-hw[0],(P.isMon?P.eye-hp.y:(xr.floorKnown?0:1.6)),P.z-hw[2]]}
  // controllers
  for(const src of s.inputSources){if(!src.gripSpace)continue;const i=src.handedness==='left'?0:1;const h=xr.hands[i];const gp=frame.getPose(src.gripSpace,xr.ref);if(!gp)continue;
   h.src=src;const p=gp.transform.position,q=gp.transform.orientation;h.local=[p.x,p.y,p.z];h.q=[q.x,q.y,q.z,q.w];h.mL=gp.transform.matrix;
@@ -823,9 +823,9 @@ function xrPlay(dt){
  P.stam=clamp(P.stam+(running?-dt/5:dt/6),0,1);
  // hands world, clamped to arm length (Player.CurrentHandPosition)
  head=L2W(xr.headL);
- function handNow(h){const hd=L2W(xr.headL);let w=L2W(h.local||[0,0,0]);const d=sub(w,hd),l=len(d);if(l>LOCO.arm)w=add(hd,scl(d,LOCO.arm/l));return w}
+ function handNow(h){const hd=L2W(xr.headL);let w=L2W(h.local||[0,0,0]);const d=sub(w,hd),l=len(d),arm=P.isMon?LOCO.arm:2.2;if(l>arm)w=add(hd,scl(d,arm/l));return w}
  if(!P.isMon&&!P.frozen){
-  if(!xr.rig)xr.rig={move:v=>{xr.O=add(xr.O,v)},head:()=>L2W(xr.headL),get vel(){return xr.vel},set vel(v){xr.vel=v},hist:xr.hist,
+  if(!xr.rig)xr.rig={move:v=>{xr.O=add(xr.O,v)},head:()=>L2W(xr.headL),floor:()=>xr.O[1]-(xr.floorKnown?0:1.6),get vel(){return xr.vel},set vel(v){xr.vel=v},hist:xr.hist,
    hands:xr.hands.map(h=>Object.assign(h,{now:()=>h.local?handNow(h):null})),touched:(i,p)=>{haptic(i,.35,30);sfx('Surface_Soft_'+(1+(Math.random()*3|0)),{at:p,vol:.35})}};
   xr.rig.hist=xr.hist;gorillaStep(dt,xr.rig);
  }
