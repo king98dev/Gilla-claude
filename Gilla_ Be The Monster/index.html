@@ -175,6 +175,10 @@ h2{font:400 21px/1.1 Anton,Impact,sans-serif;margin:18px 0 9px;color:var(--mus)}
         <button class="opt" data-v="plant" aria-pressed="false"><b>The Plant</b><small>Concrete, steel, red alarms.</small></button>
       </div></div>
     </div>
+    <h2>Ape movement</h2><div class="seg" id="moves">
+      <button class="opt" data-v="gorilla" aria-pressed="true"><b>Gorilla Tag arms</b><small>Plant your hands and push off. Climb walls, fling, jump.</small></button>
+      <button class="opt" data-v="walk" aria-pressed="false"><b>Walk</b><small>WASD or the left stick, like before.</small></button>
+    </div>
     <h2 id="pickh">Pick your monster</h2>
     <div class="mons" id="mons"></div>
     <div class="row">
@@ -251,12 +255,15 @@ swEl.addEventListener('click',e=>{const b=e.target.closest('.sw');if(!b)return;c
 function segs(id,get,set){const el=$(id);const sync=()=>{for(const b of el.children)b.setAttribute('aria-pressed',b.dataset.v===get())};sync();el.addEventListener('click',e=>{const b=e.target.closest('.opt');if(!b)return;set(b.dataset.v);sync();click();menuText()})}
 segs('#modes',()=>mode,v=>{mode=v;store.set('mode',v)});
 segs('#maps',()=>mapId,v=>{mapId=v;store.set('map',v)});
+segs('#moves',()=>store.get('move','gorilla'),v=>store.set('move',v));
 function menuText(){const mon=mode==='monster';
  $('#mtitle').textContent=mon?'BE THE MONSTER':'SURVIVE';
  $('#msub').textContent=mon?'Tear the apes apart before the clock runs out.':'Something is hunting you and your crew.';
  $('#pickh').textContent=mon?'Pick your monster':'Pick what hunts you';
  $('#menu').style.setProperty('--cover',`url(assets/${MAPS[mapId].cover})`);
+ const gor=store.get('move','gorilla')==='gorilla';
  $('#keys').innerHTML=(mon?[['WASD','move'],['Mouse','look'],['Shift','sprint'],['Click / E','grab'],['Q','sense apes'],['Esc','pause']]
+  :gor?[['Hold click','left hand'],['Hold right-click','right hand'],['Z / X','hands on keys'],['Mouse','aim, then look down to push'],['F','lamp'],['Q','sonar'],['Esc','pause']]
   :[['WASD','move'],['Mouse','look'],['Shift','sprint'],['C','sneak'],['Space','jump'],['F','lamp'],['Q','sonar'],['Esc','pause']]).map(([k,v])=>`<span><kbd>${k}</kbd>${v}</span>`).join('')+
   '<span><kbd>VR</kbd>swing your arms on the ground to move, grip to grab</span>'}
 menuText();
@@ -440,7 +447,7 @@ function makeGoldExit(d0){GOLD=[];
 function faceOpen(){let best=0;for(const[a,b]of[[1,0],[0,1]]){let k=1;while(!isWall(1+a*k,1+b*k))k++;if(k>best){best=k;P.yaw=Math.atan2(a,b)}}}
 function resetPlayer(){const M=MONS[pick];P.col=COLORS[col];
  Object.assign(P,{x:C*1.5,y:0,z:C*1.5,vy:0,yaw:0,pitch:0,lamp:!P.isMon,crouch:false,stam:1,phase:0,ping:0,pingCd:0,moved:0,ground:true,reach:0,grabCd:0,frozen:false,alive:true,spect:false,noise:0});
- P.eye=P.isMon?clamp(M.h*(M.face||.9),1.15,2.5):1.55}
+ P.eye=P.isMon?clamp(M.h*(M.face||.9),1.15,2.5):1.55;P.hy=1.25;DRIG.vel=[0,0,0];DRIG.hist.length=0;for(const h of DH){h.held=false;h.last=null;h.touch=false;h.off=null}}
 function makePuppet(M,x,z,extra){return{M,x,z,y:0,yaw:0,state:'wander',t:0,tgt:null,field:null,fieldC:-1,last:null,lost:0,speed:0,phase:0,stepAcc:0,active:!M.weeping,watched:false,scale:M.h/MESH[M.id].h,wanderT:0,prey:null,...extra}}
 function beginRound(msgText){
  G.start=performance.now();pieces=[];decals=[];
@@ -471,6 +478,8 @@ function hudSetup(){const g=$('#gold');g.classList.toggle('mon',P.isMon);
  $('#tA').firstElementChild.textContent=P.isMon?'Click to grab':'Lamp on';$('#tA').lastElementChild.textContent=P.isMon?'E':'F';$('#tA').classList.remove('off');
  $('#tB').firstElementChild.textContent=P.isMon?'Sense ready':'Sonar ready';$('#tB').classList.remove('off');
  $('#bA').textContent=P.isMon?'GRAB':'LAMP';$('#bB').textContent=P.isMon?'SENSE':'PING';
+ {const g=!P.isMon&&gorillaMove();$('#bRun').textContent=g?'L HAND':'RUN';$('#bGrab').style.display=g?'grid':'none';$('#stick').style.display=g?'none':'block';
+  if(g){$('#tA').firstElementChild.textContent='Lamp on';$('#tB').firstElementChild.textContent='Sonar ready'}}
  hudCount()}
 function hudCount(){$('#gc').textContent=P.isMon?`APES ${bots.filter(b=>b.alive).length} / ${bots.length}`:`${G.gold} / 8`;
  [...$('#dots').children].forEach((d,i)=>{d.className=bots[i].alive?(bots[i].out?'out':''):'dead'})}
@@ -645,12 +654,15 @@ function lock(){try{const r=cv.requestPointerLock&&cv.requestPointerLock();if(r&
 document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===cv;if(!locked&&state==='play'&&!touch&&!xr){state='pause';$('#pp').textContent=P.isMon?'The apes are still out there.':"It's still out there.";show('pause')}});
 addEventListener('keydown',e=>{keys[e.code]=true;if(state!=='play'||xr)return;
  if(e.code==='KeyF'&&!P.isMon)toggleLamp();if(e.code==='KeyQ')actB();if(e.code==='KeyE'&&P.isMon)grab();
- if(e.code==='Space'&&P.ground&&!P.isMon){P.vy=5.2;P.ground=false}
+ if(e.code==='Space'&&P.ground&&!P.isMon&&!gorillaMove()){P.vy=5.2;P.ground=false}
+ if(!e.repeat&&(e.code==='KeyZ'||e.code==='KeyX'))deskHand(e.code==='KeyX'?1:0,true);
  if(e.code==='Escape'){state='pause';show('pause')}
  if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault()});
-addEventListener('keyup',e=>{keys[e.code]=false});
-addEventListener('blur',()=>{keys={}});
-cv.addEventListener('mousedown',e=>{if(state!=='play'||touch||xr)return;if(!locked){lock();return}if(P.isMon&&e.button===0)grab()});
+addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='KeyZ'||e.code==='KeyX')deskHand(e.code==='KeyX'?1:0,false)});
+addEventListener('blur',()=>{keys={};DH[0].held=DH[1].held=false});
+cv.addEventListener('mousedown',e=>{if(state!=='play'||touch||xr)return;if(!locked){lock();return}if(P.isMon){if(e.button===0)grab()}else if(e.button===0||e.button===2)deskHand(e.button?1:0,true)});
+addEventListener('mouseup',e=>{if(e.button===0||e.button===2)deskHand(e.button?1:0,false)});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('mousemove',e=>{if(state!=='play'||xr)return;if(locked||(!touch&&e.buttons&1)){const k=locked?.0022:.004;P.yaw-=e.movementX*k;P.pitch=clamp(P.pitch-e.movementY*k,-1.4,1.4)}});
 function toggleLamp(){P.lamp=!P.lamp;sfx('Gilla_ButtonPress_1',{vol:.5});$('#tA').firstElementChild.textContent=P.lamp?'Lamp on':'Lamp off';$('#tA').classList.toggle('off',!P.lamp)}
 function actB(){if(P.pingCd>0)return;P.pingCd=P.isMon?12:10;P.ping=3.5;if(!P.isMon)P.noise=Math.max(P.noise,18);sfx('Gilla_SonarPing',{vol:.7});msg(P.isMon?'You sense the apes.':'Sonar ping. Loud.',1.4)}
@@ -669,7 +681,9 @@ if(touch){const st=$('#stick'),nub=$('#nub');
  cv.addEventListener('pointerdown',e=>{tin.look={id:e.pointerId,x:e.clientX,y:e.clientY}});
  cv.addEventListener('pointermove',e=>{if(!tin.look||tin.look.id!==e.pointerId||state!=='play')return;P.yaw-=(e.clientX-tin.look.x)*.005;P.pitch=clamp(P.pitch-(e.clientY-tin.look.y)*.005,-1.4,1.4);tin.look.x=e.clientX;tin.look.y=e.clientY});
  cv.addEventListener('pointerup',()=>tin.look=null);
- $('#bRun').addEventListener('pointerdown',()=>tin.run=!tin.run);
+ $('#bRun').addEventListener('pointerdown',()=>{if(!P.isMon&&gorillaMove())deskHand(0,true);else tin.run=!tin.run});
+ $('#bGrab').addEventListener('pointerdown',()=>deskHand(1,true));
+ for(const id of['#bRun','#bGrab'])for(const ev of['pointerup','pointercancel','pointerleave'])$(id).addEventListener(ev,()=>{if(!P.isMon&&gorillaMove())deskHand(id==='#bGrab'?1:0,false)});
  $('#bA').addEventListener('pointerdown',()=>P.isMon?grab():toggleLamp());$('#bB').addEventListener('pointerdown',actB)}
 
 /* ================= player (desktop) ================= */
@@ -690,7 +704,26 @@ function playerCommon(dt,moved,running){
   if(EXIT&&EXIT.unlocked&&Math.hypot(EXIT.x-P.x,EXIT.z-P.z)<1.3&&state==='play'){if(NET.game){if(!(P.escReq>T)){P.escReq=T+1;netSend({t:'escape'})}}else{state='won';$('#white').style.opacity=1;setTimeout(()=>endGame(true),1300)}}}
  if(P.frozen&&!P.wasFrozen)msg("They're watching you. You can't move.",1.6);P.wasFrozen=P.frozen;
  $('#stone').style.opacity=P.frozen?1:0}
+// Desktop Gorilla Tag: hold left / right mouse (or Z / X) to put that hand where you aim. While it holds the
+// floor or a wall, turning the view drags your body (look down to push forward or climb). Let go mid-swing to fling.
+const DH=[{held:false,off:null,last:null,touch:false},{held:false,off:null,last:null,touch:false}];
+const DRIG={vel:[0,0,0],hist:[],move:v=>{P.x+=v[0];P.hy+=v[1];P.z+=v[2]},head:()=>[P.x,P.hy,P.z],hands:DH,touched:(i,p)=>{sfx('Surface_Soft_'+(1+(Math.random()*3|0)),{at:p,vol:.45,rate:rnd(.9,1.1)});P.reach=Math.max(P.reach,.3)}};
+function camBasis(){const fw=[Math.sin(P.yaw)*Math.cos(P.pitch),Math.sin(P.pitch),Math.cos(P.yaw)*Math.cos(P.pitch)],rt=norm(cross(fw,[0,1,0])),up=cross(rt,fw);return{fw,rt,up}}
+const DESK_ARM=1.6;
+function deskRest(i){const side=i?1:-1,yf=[Math.sin(P.yaw),0,Math.cos(P.yaw)],yr=[-Math.cos(P.yaw),0,Math.sin(P.yaw)];return add(add([P.x,P.hy-.55,P.z],scl(yr,side*.3)),scl(yf,.3))}
+DH.forEach((h,i)=>{Object.defineProperty(h,'grip',{get:()=>h.held});h.now=()=>{if(!h.held||!h.off)return deskRest(i);const b=camBasis();return add([P.x,P.hy,P.z],add(add(scl(b.rt,h.off[0]),scl(b.up,h.off[1])),scl(b.fw,h.off[2])))}});
+function deskHand(i,down){const h=DH[i];if(P.isMon||!gorillaMove()||state!=='play'||P.frozen)return;
+ if(!down){h.held=false;return}
+ const b=camBasis(),side=i?1:-1,o=add(add([P.x,P.hy,P.z],scl(b.rt,side*.18)),scl(b.up,-.1));let d=DESK_ARM,hit=false;
+ let at=add(o,scl(b.fw,d));for(let t=.05;t<=DESK_ARM;t+=.05){const q=add(o,scl(b.fw,t));if(solid(q)){at=segHit(o,q)||o;hit=!solid(at);break}}
+ w=sub(at,[P.x,P.hy,P.z]);h.off=[dot(w,b.rt),dot(w,b.up),dot(w,b.fw)];h.held=true;
+ if(hit){h.last=at;if(!h.touch)DRIG.touched(i,at);h.touch=true}}
+function playerGorilla(dt){const ox=P.x,oz=P.z;
+ if(P.frozen){DH[0].held=DH[1].held=false}
+ gorillaStep(dt,DRIG);P.y=Math.max(0,P.hy-1.1);P.ground=true;
+ playerCommon(dt,Math.hypot(P.x-ox,P.z-oz),len(DRIG.vel)>3)}
 function playerUpdate(dt){
+ if(!P.isMon&&gorillaMove())return playerGorilla(dt);
  const{f,s,run,crouch}=moveInput(),l=Math.hypot(f,s);
  P.crouch=crouch&&!P.isMon;
  P.frozen=weepFrozen();
@@ -718,11 +751,34 @@ async function enterVR(){
  s.addEventListener('end',()=>{xr=null;stopLoops();NET.game=null;if(NET.room){state='lobby';show('lobby');renderLobby()}else{state='menu';show('menu')}resize()});
  await ensureAudio();if(NET.room)vrLobby();else startGame();
  s.requestAnimationFrame(onXR)}
-function xrReset(){xr.O=[P.x,0,P.z];xr.yaw=P.yaw+Math.PI;xr.vel=[0,0,0];xr.hist=[];xr.endP=null;xr.placed=false;for(const h of xr.hands){h.last=null;h.touch=false}}
+function xrReset(){xr.O=[P.x,0,P.z];xr.yaw=P.yaw+Math.PI;xr.vel=[0,0,0];xr.hist=[];xr.rig=null;xr.endP=null;xr.placed=false;for(const h of xr.hands){h.last=null;h.touch=false}}
 const ry=(v,a)=>[Math.cos(a)*v[0]+Math.sin(a)*v[2],v[1],-Math.sin(a)*v[0]+Math.cos(a)*v[2]];
 const L2W=v=>add(xr.O,ry(v,xr.yaw));
 const qrot=(q,v)=>{const[x,y,z,w]=q,ix=w*v[0]+y*v[2]-z*v[1],iy=w*v[1]+z*v[0]-x*v[2],iz=w*v[2]+x*v[1]-y*v[0],iw=-x*v[0]-y*v[1]-z*v[2];return[ix*w+iw*-x+iy*-z-iz*-y,iy*w+iw*-y+iz*-x-ix*-z,iz*w+iw*-z+ix*-y-iy*-x]};
 function haptic(i,v,ms){try{const a=xr&&xr.hands[i].src&&xr.hands[i].src.gamepad&&xr.hands[i].src.gamepad.hapticActuators;if(a&&a[0])a[0].pulse(v,ms)}catch(e){}}
+// GorillaLocomotion.Player, shared by VR and desktop: a touching hand stays where it is in the world and the body moves instead.
+// rig: {move(v), head(), vel, hist, hands:[{now()->world|null,last,touch}], arm, touched(i,p)}
+const BODY={drop:.75,r:.35};// body sphere under the head: an ape's head rests 1.1 m up
+function gorillaStep(dt,rig){
+ const grav=[0,-2*9.8*dt*dt,0],moves=[];
+ rig.hands.forEach(h=>{const now=h.now();if(!now){h.touch=false;h.last=null;return}if(!h.last||solid(h.last))h.last=now;
+  const hit=h.grip&&h.touch?h.last:segHit(h.last,add(now,grav));if(hit)moves.push(h.touch?sub(h.last,now):sub(hit,now))});
+ let mv=[0,0,0];for(const m of moves)mv=add(mv,m);if(moves.length>1)mv=scl(mv,.5);
+ const ml=len(mv);if(ml>.6)mv=scl(mv,.6/ml);
+ const touching=moves.length>0;
+ if(touching){rig.move(mv);rig.hist.push(scl(mv,1/Math.max(dt,.004)));if(rig.hist.length>LOCO.hist)rig.hist.shift();
+  let avg=[0,0,0];for(const v of rig.hist)avg=add(avg,v);avg=scl(avg,1/rig.hist.length);
+  const v=len(avg)>LOCO.velLimit?scl(avg,LOCO.jumpMul):[0,0,0];const vl=len(v);rig.vel=vl>LOCO.maxJump?scl(v,LOCO.maxJump/vl):v}
+ else{rig.hist.length=0;rig.vel[1]-=9.8*dt;rig.move(scl(rig.vel,dt))}
+ let head=rig.head();
+ const by=head[1]-BODY.drop;if(by-BODY.r<0){rig.move([0,BODY.r-by,0]);if(rig.vel[1]<0)rig.vel[1]=0;const f=Math.max(0,1-dt*6);rig.vel[0]*=f;rig.vel[2]*=f}
+ head=rig.head();if(head[1]+.2>WH){rig.move([0,WH-.2-head[1],0]);if(rig.vel[1]>0)rig.vel[1]=0}
+ head=rig.head();const o={x:head[0],z:head[2]};const[px,pz]=collide(o,.3);if(px||pz){rig.move([px,0,pz]);rig.vel[0]*=.3;rig.vel[2]*=.3}
+ rig.hands.forEach((h,i)=>{const now=h.now();if(!now)return;const hit=h.grip&&h.touch?h.last:segHit(h.last||now,now);const was=h.touch;
+  if(hit&&len(sub(hit,now))<1){h.last=hit;h.touch=true;if(!was)rig.touched(i,hit)}else{h.last=now;h.touch=false}});// unStickDistance 1 m
+ const sp=len(rig.vel);if(sp>3)P.noise=Math.max(P.noise,9);else if(touching&&len(mv)>.01)P.noise=Math.max(P.noise,4);
+ return touching}
+const gorillaMove=()=>store.get('move','gorilla')==='gorilla';
 function segHit(a,b){// first free point before entering a solid along a->b
  if(solid(a))return a;if(!solid(b)){const m=scl(add(a,b),.5);if(!solid(m))return null}
  let lo=0,hi=1;for(let k=0;k<10;k++){const t=(lo+hi)/2;if(solid(add(a,scl(sub(b,a),t))))hi=t;else lo=t}
@@ -733,7 +789,7 @@ function onXR(t,frame){if(!xr)return;const s=xr.s;s.requestAnimationFrame(onXR);
  const hp=pose.transform.position,hq=pose.transform.orientation;xr.headL=[hp.x,hp.y,hp.z];
  if(!xr.placed){// put the playspace so the head starts where the player spawns
   xr.placed=true;const f=qrot([hq.x,hq.y,hq.z,hq.w],[0,0,-1]);xr.yaw=P.yaw-Math.atan2(f[0],f[2]);
-  const hw=ry(xr.headL,xr.yaw);xr.O=[P.x-hw[0],(P.isMon?P.eye-hp.y:-.3),P.z-hw[2]]}
+  const hw=ry(xr.headL,xr.yaw);xr.O=[P.x-hw[0],(P.isMon?P.eye-hp.y:1.2-hp.y),P.z-hw[2]]}
  // controllers
  for(const src of s.inputSources){if(!src.gripSpace)continue;const i=src.handedness==='left'?0:1;const h=xr.hands[i];const gp=frame.getPose(src.gripSpace,xr.ref);if(!gp)continue;
   h.src=src;const p=gp.transform.position,q=gp.transform.orientation;h.local=[p.x,p.y,p.z];h.q=[q.x,q.y,q.z,q.w];h.mL=gp.transform.matrix;
@@ -761,31 +817,17 @@ function xrPlay(dt){
  // left stick smooth move (monsters walk on legs; apes can use it too)
  const ax=L.ax||[0,0],mag=Math.hypot(ax[0],ax[1]);
  let moved=0,running=false;
- if(mag>.15&&!(P.frozen)){const hf=xr.fw||[0,0,-1];const yaw=Math.atan2(hf[0],hf[2]);running=mag>.92&&P.stam>.02;
+ if(mag>.15&&!P.frozen&&(P.isMon||!gorillaMove())){const hf=xr.fw||[0,0,-1];const yaw=Math.atan2(hf[0],hf[2]);running=mag>.92&&P.stam>.02;
   const sp=P.isMon?(running?M.run*1.15:3):(running?5:2.8);const f=-ax[1],s=ax[0];
   xr.O[0]+=(Math.sin(yaw)*f-Math.cos(yaw)*s)*sp*dt;xr.O[2]+=(Math.cos(yaw)*f+Math.sin(yaw)*s)*sp*dt}
  P.stam=clamp(P.stam+(running?-dt/5:dt/6),0,1);
  // hands world, clamped to arm length (Player.CurrentHandPosition)
  head=L2W(xr.headL);
- const handNow=h=>{let w=L2W(h.local||[0,0,0]);const d=sub(w,head),l=len(d);if(l>LOCO.arm)w=add(head,scl(d,LOCO.arm/l));return w};
+ function handNow(h){const hd=L2W(xr.headL);let w=L2W(h.local||[0,0,0]);const d=sub(w,hd),l=len(d);if(l>LOCO.arm)w=add(hd,scl(d,LOCO.arm/l));return w}
  if(!P.isMon&&!P.frozen){
-  // GorillaLocomotion: a touching hand stays put in the world; the body moves instead
-  const grav=[0,-2*9.8*dt*dt,0],moves=[];
-  for(const h of xr.hands){if(!h.local)continue;const now=handNow(h);if(!h.last||solid(h.last))h.last=now;
-   const hit=segHit(h.last,add(now,grav));if(hit){moves.push(h.touch?sub(h.last,now):sub(hit,now))}}
-  let mv=[0,0,0];for(const m of moves)mv=add(mv,m);if(moves.length>1)mv=scl(mv,.5);
-  const touching=moves.length>0;
-  if(touching){xr.O=add(xr.O,mv);xr.hist.push(scl(mv,1/dt));if(xr.hist.length>LOCO.hist)xr.hist.shift();
-   let avg=[0,0,0];for(const v of xr.hist)avg=add(avg,v);avg=scl(avg,1/xr.hist.length);
-   xr.vel=len(avg)>LOCO.velLimit?scl(avg,LOCO.jumpMul):[0,0,0];if(len(xr.vel)>LOCO.maxJump)xr.vel=scl(xr.vel,LOCO.maxJump/len(xr.vel))}
-  else{xr.hist=[];xr.vel[1]-=9.8*dt;xr.O=add(xr.O,scl(xr.vel,dt))}
-  // body: head sphere and a body sphere under it
-  head=L2W(xr.headL);
-  const bodyY=head[1]-.6;if(bodyY-.35<0){xr.O[1]+=.35-bodyY;if(xr.vel[1]<0)xr.vel[1]=0;xr.vel[0]*=.9;xr.vel[2]*=.9}
-  if(head[1]+.2>WH){xr.O[1]-=head[1]+.2-WH;if(xr.vel[1]>0)xr.vel[1]=0}
-  for(const h of xr.hands){if(!h.local)continue;const now=handNow(h);const hit=segHit(h.last||now,now);const was=h.touch;
-   if(hit){h.last=hit;h.touch=true;if(!was){haptic(xr.hands.indexOf(h),.35,30);sfx('Surface_Soft_'+(1+(Math.random()*3|0)),{at:hit,vol:.35})}}else{h.last=now;h.touch=false}}
-  const sp=len(xr.vel);if(sp>3)P.noise=Math.max(P.noise,9);else if(touching&&len(mv)>.01)P.noise=Math.max(P.noise,4);
+  if(!xr.rig)xr.rig={move:v=>{xr.O=add(xr.O,v)},head:()=>L2W(xr.headL),get vel(){return xr.vel},set vel(v){xr.vel=v},hist:xr.hist,
+   hands:xr.hands.map(h=>Object.assign(h,{now:()=>h.local?handNow(h):null})),touched:(i,p)=>{haptic(i,.35,30);sfx('Surface_Soft_'+(1+(Math.random()*3|0)),{at:p,vol:.35})}};
+  xr.rig.hist=xr.hist;gorillaStep(dt,xr.rig);
  }
  // walls push the head (and so the playspace) back
  head=L2W(xr.headL);const o={x:head[0],z:head[2]};const[px,pz]=collide(o,.3);xr.O[0]+=px;xr.O[2]+=pz;if(px||pz){xr.vel[0]*=.3;xr.vel[2]*=.3}
@@ -868,6 +910,8 @@ function drawScene(VP,e,fw,dt){
  const arm=MESH.armL,armTex=P.isMon?TEX[MONS[pick].id]:TEX.ape,armTint=P.isMon?[.85,.8,.8]:hex(P.col),thick=P.isMon?2.1:1.55;
  if(xr){if(state==='play'||state==='won'||state==='scare'||state==='vrlobby'){const yaw=Math.atan2(fw[0],fw[2]),rr=[-Math.cos(yaw),0,Math.sin(yaw)];
    if(!P.spect)xr.hands.forEach((h,i)=>{if(!h.local)return;const side=i===0?-1:1;drawArm(add(add(e,scl(rr,side*.2)),[0,-.32,0]),h.w,side,armTex,armTint,thick)})}}
+ else if((state==='play'||state==='won')&&!P.spect&&!P.isMon&&gorillaMove()){gl.clear(gl.DEPTH_BUFFER_BIT);const yaw=Math.atan2(fw[0],fw[2]),rr=[-Math.cos(yaw),0,Math.sin(yaw)];
+  const yf=[Math.sin(yaw),0,Math.cos(yaw)];DH.forEach((h,i)=>{const side=i?1:-1;const w=h.touch&&h.last?h.last:h.now();drawArm(add(add(e,scl(rr,side*.24)),[-yf[0]*.12,-.4,-yf[2]*.12]),w,side,armTex,armTint,thick)})}
  else if((state==='play'||state==='won')&&!P.spect){gl.clear(gl.DEPTH_BUFFER_BIT);const bk=scl(fw,-1),up=cross(bk,rt),cb=basis(rt,up,bk,e);
   for(const side of[-1,1]){const sw=Math.sin(P.phase+(side>0?Math.PI:0))*Math.min(1,P.stam+.4)*(state==='play'?1:0);
    const a=norm([side<0?-.27:.27,-.39,0]);const sh=[side*.3,-.41,.15];
@@ -889,7 +933,7 @@ function drawArm(shd,hand,side,tex,tint,thick){const dir=sub(hand,shd),dl=len(di
  draw(MESH.armL,tex,mul(mT(...shd),mul(fromTo([1,0,0],scl(dir,1/dl)),mul(mS(k*thick,thick,thick),mul(fromTo(a,[1,0,0]),mul(mT(side<0?-.134:.134,-.41,0),mS(side<0?1:-1,1,1)))))),tint,[0,0,0],0,.3)}
 function apeHead(M,tint){draw(MESH.ape_head,TEX.ape,M,tint,[0,0,0],0,.35);draw(MESH.ape_eyes,white,M,[.02,.02,.025],[0,0,0],0,1.6);draw(MESH.ape_mouth,white,M,[.12,.03,.03])}
 function render(dt){
- let eyeY=P.y+(P.crouch?1.05:P.eye)+Math.sin(P.phase*2)*(P.isMon?.05:.035);
+ let eyeY=(!P.isMon&&gorillaMove())?P.hy:P.y+(P.crouch?1.05:P.eye)+Math.sin(P.phase*2)*(P.isMon?.05:.035);
  let yaw=P.yaw,pitch=P.pitch,shake=0;
  if(state==='scare'&&scare){const k=Math.min(1,scare.t*8),want=Math.atan2(mon.x-P.x,mon.z-P.z);yaw=scare.y0+(((want-scare.y0+Math.PI*3)%(Math.PI*2))-Math.PI)*k;pitch=scare.p0*(1-k)+.05*k;shake=(1-Math.min(1,scare.t/1.8))*.06}
  const e=[P.x+rnd(-shake,shake),eyeY+rnd(-shake,shake),P.z];
@@ -1037,8 +1081,8 @@ function puppetFx(m,dt){const M=m.M,stride=1.1*Math.max(.6,M.h/2.4);m.stepAcc+=m
  G.dread+=((chasing?Math.max(.45,near):near*.6)-G.dread)*Math.min(1,dt*2);
  G.chaseVol+=((chasing?.85:0)-G.chaseVol)*Math.min(1,dt*(chasing?3:.6))}
 function netTick(dt){NET.sendT-=dt;if(NET.sendT>0||state==='vrlobby')return;NET.sendT=.066;
- const hy=xr?xr.head[1]:P.y+(P.crouch?1.05:P.eye);
- let h=0;if(xr&&xr.hands[0].local&&xr.hands[1].local)h=[...xr.hands[0].w,...xr.hands[1].w];
+ const hy=xr?xr.head[1]:(!P.isMon&&gorillaMove())?P.hy:P.y+(P.crouch?1.05:P.eye);
+ let h=0;if(xr&&xr.hands[0].local&&xr.hands[1].local)h=[...xr.hands[0].w,...xr.hands[1].w];else if(!xr&&!P.isMon&&gorillaMove())h=DH.flatMap(q=>q.touch&&q.last?q.last:q.now());
  let w=0;if(!P.isMon&&P.alive&&!P.spect&&mon&&mon.M.weeping){const cf=[Math.sin(P.yaw)*Math.cos(P.pitch),Math.cos(P.yaw)*Math.cos(P.pitch)];const dx=mon.x-P.x,dz=mon.z-P.z,d=Math.hypot(dx,dz);
   if(d<45&&Math.acos(clamp((dx*cf[0]+dz*cf[1])/(d||1),-1,1))*180/Math.PI<42&&los(P,mon))w=1}
  netSend({t:'st',x:P.x,y:hy,z:P.z,yaw:P.yaw,pitch:P.pitch,h,w,l:P.lamp?1:0})}
@@ -1064,7 +1108,7 @@ $('#resume').addEventListener('click',()=>{state='play';show('');if(!touch)lock(
 $('#quit').addEventListener('click',()=>{stopLoops();if(NET.room){netSend({t:'leave'});NET.room=null;NET.lobby=null;NET.game=null}state='menu';$('#hud').classList.remove('on');$('#touch').classList.remove('on');show('menu')});
 // hook for automated checks
 window.__gilla={P,get mon(){return mon},get bots(){return bots},get G(){return G},get gold(){return GOLD},get exit(){return EXIT},get xr(){return xr},get state(){return state},
- start:(i,m,mp)=>{pick=i;if(m)mode=m;if(mp)mapId=mp;startGame()},grab,enterVR,NET,online};
+ start:(i,m,mp)=>{pick=i;if(m)mode=m;if(mp)mapId=mp;startGame()},grab,enterVR,NET,online,deskHand,DH,DRIG};
 boot().catch(err=>{$('#lt').textContent='Could not load: '+err.message;console.error(err)});
 }
 </script>
