@@ -175,6 +175,13 @@ h2{font:400 21px/1.1 Anton,Impact,sans-serif;margin:18px 0 9px;color:var(--mus)}
         <button class="opt" data-v="plant" aria-pressed="false"><b>The Plant</b><small>Concrete, steel, red alarms.</small></button>
       </div></div>
     </div>
+    <h2>VR floor height</h2><div class="seg" id="lifts" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+      <button class="opt" data-v="0" aria-pressed="false"><b>Real floor</b></button>
+      <button class="opt" data-v="0.15" aria-pressed="true"><b>+15 cm</b></button>
+      <button class="opt" data-v="0.3" aria-pressed="false"><b>+30 cm</b></button>
+      <button class="opt" data-v="0.5" aria-pressed="false"><b>+50 cm</b></button>
+    </div>
+    <p class="note" style="margin-top:6px">Can't reach the floor in VR? Raise it here, or touch your real floor with both hands and press Y.</p>
     <h2>Ape movement</h2><div class="seg" id="moves">
       <button class="opt" data-v="gorilla" aria-pressed="true"><b>Gorilla Tag arms</b><small>Plant your hands and push off. Climb walls, fling, jump.</small></button>
       <button class="opt" data-v="walk" aria-pressed="false"><b>Walk</b><small>WASD or the left stick, like before.</small></button>
@@ -243,6 +250,7 @@ const SND=[...new Set(SOUNDS)];
 const LOCO={arm:1.5,velLimit:.4,maxJump:6.5,jumpMul:1.1,hist:8};
 
 /* ================= menu ================= */
+const floorLift=()=>Math.min(.9,Math.max(0,+store.get('lift',.15)||0));
 const store={get(k,d){try{const v=localStorage.getItem('gilla.'+k);return v==null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem('gilla.'+k,v)}catch(e){}}};
 let pick=+store.get('mon',0)%MONS.length,col=+store.get('col',0)%COLORS.length,mode=store.get('mode','monster'),mapId=store.get('map','backrooms');
 if(!MAPS[mapId])mapId='backrooms';if(mode!=='hunted')mode='monster';
@@ -256,6 +264,8 @@ function segs(id,get,set){const el=$(id);const sync=()=>{for(const b of el.child
 segs('#modes',()=>mode,v=>{mode=v;store.set('mode',v)});
 segs('#maps',()=>mapId,v=>{mapId=v;store.set('map',v)});
 segs('#moves',()=>store.get('move','gorilla'),v=>store.set('move',v));
+function liftSync(){const v=floorLift();let best=null,bd=9;for(const b of $('#lifts').children){const d=Math.abs(+b.dataset.v-v);if(d<bd){bd=d;best=b}}for(const b of $('#lifts').children)b.setAttribute('aria-pressed',b===best&&bd<.04)}
+$('#lifts').addEventListener('click',e=>{const b=e.target.closest('.opt');if(!b)return;store.set('lift',b.dataset.v);liftSync();click()});liftSync();
 function menuText(){const mon=mode==='monster';
  $('#mtitle').textContent=mon?'BE THE MONSTER':'SURVIVE';
  $('#msub').textContent=mon?'Tear the apes apart before the clock runs out.':'Something is hunting you and your crew.';
@@ -398,6 +408,8 @@ let map,LIGHTS,LV,GOLD=[],EXIT=null,PIPES=[],rng=Math.random;
 const isWall=(i,j)=>i<0||j<0||i>=N||j>=N||map[j*N+i]===1;
 const wallAt=(x,z)=>isWall(Math.floor(x/C),Math.floor(z/C));
 const solid=p=>p[1]<0||p[1]>WH||wallAt(p[0],p[2]);
+const HAND_R=.08;// VR hand collider radius: a controller can't go through the real floor, so the hand touches a little above it
+const solidHand=p=>p[1]<HAND_R||p[1]>WH-HAND_R||wallAt(p[0]+HAND_R,p[2])||wallAt(p[0]-HAND_R,p[2])||wallAt(p[0],p[2]+HAND_R)||wallAt(p[0],p[2]-HAND_R);
 function genMap(){
  map=new Uint8Array(N*N).fill(1);
  const st=[[1,1]];map[N+1]=0;
@@ -456,7 +468,7 @@ function beginRound(msgText){
  $('#white').style.opacity=0;$('#flash').style.opacity=0;
  state='play';show('');
  if(!xr){$('#hud').classList.add('on');if(touch)$('#touch').classList.add('on');else lock()}
- msg(msgText,3.5)}
+ msg(msgText,3.5);if(xr&&!P.isMon)setTimeout(()=>{if(state==='play')msg('Floor too low? Touch your real floor and press Y.',4)},4000)}
 function startGame(){
  NET.game=null;
  const{d0,fc}=makeLevel(Math.random()*2**31|0);
@@ -761,8 +773,9 @@ function haptic(i,v,ms){try{const a=xr&&xr.hands[i].src&&xr.hands[i].src.gamepad
 const BODY={drop:.75,r:.35};// body sphere under the head: an ape's head rests 1.1 m up
 function gorillaStep(dt,rig){
  const grav=[0,-2*9.8*dt*dt,0],moves=[];
- rig.hands.forEach(h=>{const now=h.now();if(!now){h.touch=false;h.last=null;return}if(!h.last||solid(h.last))h.last=now;
-  const hit=h.grip&&h.touch?h.last:segHit(h.last,add(now,grav));if(hit)moves.push(h.touch?sub(h.last,now):sub(hit,now))});
+ const sol=rig.solid||solid;
+ rig.hands.forEach(h=>{const now=h.now();if(!now){h.touch=false;h.last=null;return}if(!h.last||sol(h.last))h.last=now;
+  const hit=h.grip&&h.touch?h.last:segHit(h.last,add(now,grav),sol);h.hitNow=!!hit;if(hit)moves.push(h.touch?sub(h.last,now):sub(hit,now))});
  let mv=[0,0,0];for(const m of moves)mv=add(mv,m);if(moves.length>1)mv=scl(mv,.5);
  const ml=len(mv);if(ml>.6)mv=scl(mv,.6/ml);
  const touching=moves.length>0;
@@ -774,14 +787,14 @@ function gorillaStep(dt,rig){
  const by=rig.floor?rig.floor():head[1]-BODY.drop-BODY.r;if(by<0){rig.move([0,-by,0]);if(rig.vel[1]<0)rig.vel[1]=0;const f=Math.max(0,1-dt*6);rig.vel[0]*=f;rig.vel[2]*=f}
  head=rig.head();if(head[1]+.2>WH){rig.move([0,WH-.2-head[1],0]);if(rig.vel[1]>0)rig.vel[1]=0}
  head=rig.head();const o={x:head[0],z:head[2]};const[px,pz]=collide(o,.3);if(px||pz){rig.move([px,0,pz]);rig.vel[0]*=.3;rig.vel[2]*=.3}
- rig.hands.forEach((h,i)=>{const now=h.now();if(!now)return;const hit=h.grip&&h.touch?h.last:segHit(h.last||now,now);const was=h.touch;
-  if(hit&&len(sub(hit,now))<1){h.last=hit;h.touch=true;if(!was)rig.touched(i,hit)}else{h.last=now;h.touch=false}});// unStickDistance 1 m
+ rig.hands.forEach((h,i)=>{const now=h.now();if(!now)return;const hit=h.grip&&h.touch?h.last:segHit(h.last||now,now,sol);const was=h.touch;
+  if(hit&&len(sub(hit,now))<1){h.last=hit;h.touch=true}else{h.last=now;h.touch=!!h.hitNow&&!(h.grip&&len(sub(hit||now,now))>=1)}if(h.touch&&!was)rig.touched(i,h.last)});// unStickDistance 1 m
  const sp=len(rig.vel);if(sp>3)P.noise=Math.max(P.noise,9);else if(touching&&len(mv)>.01)P.noise=Math.max(P.noise,4);
  return touching}
 const gorillaMove=()=>store.get('move','gorilla')==='gorilla';
-function segHit(a,b){// first free point before entering a solid along a->b
- if(solid(a))return a;if(!solid(b)){const m=scl(add(a,b),.5);if(!solid(m))return null}
- let lo=0,hi=1;for(let k=0;k<10;k++){const t=(lo+hi)/2;if(solid(add(a,scl(sub(b,a),t))))hi=t;else lo=t}
+function segHit(a,b,sol=solid){// first free point before entering a solid along a->b
+ if(sol(a))return a;if(!sol(b)){const m=scl(add(a,b),.5);if(!sol(m))return null}
+ let lo=0,hi=1;for(let k=0;k<10;k++){const t=(lo+hi)/2;if(sol(add(a,scl(sub(b,a),t))))hi=t;else lo=t}
  return add(a,scl(sub(b,a),lo*.98))}
 function onXR(t,frame){if(!xr)return;const s=xr.s;s.requestAnimationFrame(onXR);
  const dt=xr.t?Math.min(.05,(t-xr.t)/1000):.016;xr.t=t;
@@ -789,7 +802,7 @@ function onXR(t,frame){if(!xr)return;const s=xr.s;s.requestAnimationFrame(onXR);
  const hp=pose.transform.position,hq=pose.transform.orientation;xr.headL=[hp.x,hp.y,hp.z];
  if(!xr.placed){// put the playspace so the head starts where the player spawns
   xr.placed=true;const f=qrot([hq.x,hq.y,hq.z,hq.w],[0,0,-1]);xr.yaw=P.yaw-Math.atan2(f[0],f[2]);
-  const hw=ry(xr.headL,xr.yaw);xr.O=[P.x-hw[0],(P.isMon?P.eye-hp.y:(xr.floorKnown?0:1.6)),P.z-hw[2]]}
+  const hw=ry(xr.headL,xr.yaw);xr.O=[P.x-hw[0],(P.isMon?P.eye-hp.y:(xr.floorKnown?0:1.6)-floorLift()),P.z-hw[2]]}
  // controllers
  for(const src of s.inputSources){if(!src.gripSpace)continue;const i=src.handedness==='left'?0:1;const h=xr.hands[i];const gp=frame.getPose(src.gripSpace,xr.ref);if(!gp)continue;
   h.src=src;const p=gp.transform.position,q=gp.transform.orientation;h.local=[p.x,p.y,p.z];h.q=[q.x,q.y,q.z,q.w];h.mL=gp.transform.matrix;
@@ -825,7 +838,7 @@ function xrPlay(dt){
  head=L2W(xr.headL);
  function handNow(h){const hd=L2W(xr.headL);let w=L2W(h.local||[0,0,0]);const d=sub(w,hd),l=len(d),arm=P.isMon?LOCO.arm:2.2;if(l>arm)w=add(hd,scl(d,arm/l));return w}
  if(!P.isMon&&!P.frozen){
-  if(!xr.rig)xr.rig={move:v=>{xr.O=add(xr.O,v)},head:()=>L2W(xr.headL),floor:()=>xr.O[1]-(xr.floorKnown?0:1.6),get vel(){return xr.vel},set vel(v){xr.vel=v},hist:xr.hist,
+  if(!xr.rig)xr.rig={solid:solidHand,move:v=>{xr.O=add(xr.O,v)},head:()=>L2W(xr.headL),floor:()=>xr.O[1]+floorLift()-(xr.floorKnown?0:1.6),get vel(){return xr.vel},set vel(v){xr.vel=v},hist:xr.hist,
    hands:xr.hands.map(h=>Object.assign(h,{now:()=>h.local?handNow(h):null})),touched:(i,p)=>{haptic(i,.35,30);sfx('Surface_Soft_'+(1+(Math.random()*3|0)),{at:p,vol:.35})}};
   xr.rig.hist=xr.hist;gorillaStep(dt,xr.rig);
  }
@@ -839,9 +852,15 @@ function xrPlay(dt){
  // buttons
  if(state==='play'){
   if(R.down&&R.down('a')){if(P.isMon)actB();else toggleLamp()}
-  if(L.down&&(L.down('a')||L.down('b')))actB();
+  if(L.down&&L.down('a'))actB();
+  if(L.down&&L.down('b')&&!P.isMon)calibrateFloor();
   if(P.isMon)xr.hands.forEach((h,i)=>{if(h.down&&(h.down('trig')||h.down('grip')))grab(h.w,i)});
   playerCommon(dt,moved,running||len(xr.vel)>3)}}
+function calibrateFloor(){// put both hands on your real floor and press Y: the game floor moves to your hands
+ const ys=xr.hands.filter(h=>h.local).map(h=>h.local[1]);if(!ys.length)return;
+ const base=xr.floorKnown?0:-1.6,lift=clamp(Math.min(...ys)-base-HAND_R+.03,0,.9);
+ const old=floorLift();store.set('lift',lift.toFixed(3));xr.O[1]-=lift-old;sfx('Gilla_CardAccept');
+ msg(`Floor set ${Math.round(lift*100)} cm above your real floor.`,2.5);haptic(0,.5,60);haptic(1,.5,60);liftSync()}
 function xrPanel(k,lines,big){const x=k.x,c=k.c;x.clearRect(0,0,c.width,c.height);x.fillStyle='rgba(14,12,6,.92)';x.fillRect(0,0,c.width,c.height);
  x.strokeStyle='#FF6A1C';x.lineWidth=4;x.strokeRect(2,2,c.width-4,c.height-4);x.textAlign='center';x.textBaseline='middle';
  lines.forEach((l,i)=>{x.fillStyle=l.c||'#f1ead2';x.font=`${l.s||28}px Anton,Impact,sans-serif`;x.fillText(l.t,c.width/2,(i+.5)*c.height/lines.length)});k.t=texFrom(c,false,k.t)}
